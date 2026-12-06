@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>抖音助手 · 今日续火花</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 780px;
+      background: #0d0f17;
+      color: #f3f4f8;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Apple Color Emoji", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 28px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .bg-glow-orange {
+      position: absolute;
+      top: -90px;
+      left: -60px;
+      width: 320px;
+      height: 320px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 138, 43, 0.18) 0%, rgba(255, 138, 43, 0) 70%);
+      pointer-events: none;
+    }
+
+    .bg-glow-pink {
+      position: absolute;
+      top: -60px;
+      right: -70px;
+      width: 320px;
+      height: 320px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(254, 44, 85, 0.16) 0%, rgba(254, 44, 85, 0) 70%);
+      pointer-events: none;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .header {
+      background: linear-gradient(135deg, #171a26 0%, #131622 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 18px;
+      padding: 22px 26px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .header::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, #ff8a2b 0%, #fe2c55 55%, #25f4ee 100%);
+    }
+
+    .title-wrap h1 {
+      font-size: 25px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .title-wrap p {
+      margin-top: 6px;
+      font-size: 13px;
+      color: #9aa2b8;
+    }
+
+    .stat-pill {
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid rgba(255, 138, 43, 0.38);
+      background: rgba(255, 138, 43, 0.12);
+      color: #ffbe7a;
+      white-space: nowrap;
+    }
+
+    .summary-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .summary-card {
+      background: #151823;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 14px;
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .summary-num {
+      font-size: 22px;
+      font-weight: 700;
+      font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+    }
+
+    .summary-num.mutual { color: #ffad5c; }
+    .summary-num.sent { color: #7ef9f5; }
+    .summary-num.received { color: #c4b5fd; }
+    .summary-num.none { color: #ff8aa0; }
+
+    .summary-label {
+      font-size: 12px;
+      color: #8f98b0;
+    }
+
+    .section {
+      background: #151823;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 16px;
+      padding: 18px 20px 20px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .bar {
+      width: 4px;
+      height: 16px;
+      border-radius: 4px;
+      background: linear-gradient(180deg, #ff8a2b 0%, #fe2c55 100%);
+    }
+
+    .section-sub {
+      font-size: 12px;
+      color: #7e869c;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 11px;
+    }
+
+    .card {
+      background: #1c2030;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 12px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .card.mutual { border-color: rgba(255, 138, 43, 0.3); }
+    .card.received { border-color: rgba(167, 139, 250, 0.3); }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .name-wrap {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .name {
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sub-nick {
+      font-size: 12px;
+      color: #8f98b0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .badge.mutual {
+      background: rgba(255, 138, 43, 0.16);
+      color: #ffbe7a;
+      border: 1px solid rgba(255, 138, 43, 0.38);
+    }
+
+    .badge.sent {
+      background: rgba(37, 244, 238, 0.14);
+      color: #7ef9f5;
+      border: 1px solid rgba(37, 244, 238, 0.32);
+    }
+
+    .badge.received {
+      background: rgba(167, 139, 250, 0.16);
+      color: #c4b5fd;
+      border: 1px solid rgba(167, 139, 250, 0.34);
+    }
+
+    .badge.none {
+      background: rgba(254, 44, 85, 0.14);
+      color: #ff8aa0;
+      border: 1px solid rgba(254, 44, 85, 0.3);
+    }
+
+    .meta {
+      font-size: 12px;
+      color: #9aa2b8;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 26px 12px;
+      color: #8d95ab;
+      font-size: 14px;
+    }
+
+    .tip {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px dashed rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: #9aa2b8;
+      line-height: 1.5;
+    }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2px 4px 0;
+      font-size: 12px;
+      color: #6e768b;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-glow-orange"></div>
+  <div class="bg-glow-pink"></div>
+
+  <div class="container">
+    <header class="header">
+      <div class="title-wrap">
+        <h1>{{title}}</h1>
+        <p>{{subtitle}}</p>
+      </div>
+      <span class="stat-pill">{{statText}}</span>
+    </header>
+
+    <div class="summary-bar">
+      <div class="summary-card">
+        <span class="summary-num mutual">{{mutualCount}}</span>
+        <span class="summary-label">已续火花（双向）</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-num sent">{{sentOnlyCount}}</span>
+        <span class="summary-label">我已发 · 等TA回</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-num received">{{needReplyCount}}</span>
+        <span class="summary-label">TA已发 · 待我回</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-num none">{{untouchedCount}}</span>
+        <span class="summary-label">今日未互动</span>
+      </div>
+    </div>
+
+    <section class="section">
+      <div class="section-header">
+        <div class="section-title">
+          <span class="bar"></span>
+          <span>关注密友互动明细</span>
+        </div>
+        <span class="section-sub">共 {{total}} 位</span>
+      </div>
+
+      {{if items.length > 0}}
+      <div class="grid">
+        {{each items}}
+        <div class="card {{$value.badgeClass}}">
+          <div class="card-top">
+            <div class="name-wrap">
+              <span class="name">{{$value.displayName}}</span>
+              {{if $value.subNick}}
+              <span class="sub-nick">({{$value.subNick}})</span>
+              {{/if}}
+            </div>
+            <span class="badge {{$value.badgeClass}}">{{$value.statusText}}</span>
+          </div>
+          <div class="meta">
+            <span>我发：{{if $value.meSent}}{{$value.lastSentTime}}{{else}}未发{{/if}}</span>
+            <span>TA回：{{if $value.peerSent}}{{$value.lastReceivedTime}}{{else}}未回{{/if}}</span>
+          </div>
+        </div>
+        {{/each}}
+      </div>
+      {{else}}
+      <div class="empty">暂无关注的密友或定时任务目标好友</div>
+      {{/if}}
+    </section>
+
+    {{if tipText}}
+    <div class="tip">{{tipText}}</div>
+    {{/if}}
+
+    <footer class="footer">
+      <span>karin-plugin-douyin</span>
+      <span>Powered by Karin v{{karinVersion}}</span>
+    </footer>
+  </div>
+</body>
+</html>

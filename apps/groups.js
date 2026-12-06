@@ -3,6 +3,7 @@ import { config, karin, logger, segment } from 'node-karin'
 import { RESOURCES_DIR } from '../lib/config.js'
 import {
   findDouyinBot,
+  formatSendError,
   normalizeGroup,
   sendDouyinGroupImage,
   sendDouyinGroupText,
@@ -271,7 +272,7 @@ export const douyinSendGroupMsg = karin.command(
         await e.reply(`已发送消息到抖音群「${group.groupName}」[${group.groupId}]${extra}`)
         return true
       } catch (sendErr) {
-        const reason = sendErr?.message || String(sendErr)
+        const reason = formatSendError(sendErr)
         logger.error(`[karin-plugin-douyin] 发送抖音群消息失败 (${group.groupName} / ${group.groupId}):`, sendErr)
         appendSendLog({
           taskName: '群发消息',

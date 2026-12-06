@@ -332,6 +332,11 @@
       color: #ff9eb1;
     }
 
+    .chip.skip {
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #9aa2b8;
+    }
+
     .err-line {
       font-size: 12px;
       color: #ff9eb1;
@@ -480,8 +485,8 @@
           {{if $value.details.length > 0}}
           <div class="recipients">
             {{each $value.details}}
-            <span class="chip {{if $value.ok}}ok{{else}}fail{{/if}}">
-              {{if $value.ok}}✓{{else}}✗{{/if}} {{if $value.scene === 'group'}}[群] {{/if}}{{$value.name}}{{if !$value.ok && $value.resolved}} (已重发成功){{else if !$value.ok && $value.error}} ({{$value.error}}){{/if}}
+            <span class="chip {{if $value.ok}}ok{{else if $value.skipped}}skip{{else}}fail{{/if}}">
+              {{if $value.ok}}✓{{else if $value.skipped}}⏭{{else}}✗{{/if}} {{if $value.scene === 'group'}}[群] {{/if}}{{$value.name}}{{if $value.skipped}} ({{$value.error || '已跳过'}}){{else if !$value.ok && $value.resolved}} (已重发成功){{else if !$value.ok && $value.error}} ({{$value.error}}){{/if}}
             </span>
             {{/each}}
           </div>

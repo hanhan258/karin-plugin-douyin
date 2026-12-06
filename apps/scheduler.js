@@ -1,14 +1,30 @@
 import path from 'node:path'
-import { config, karin, logger, segment } from 'node-karin'
-import { RESOURCES_DIR } from '../lib/config.js'
+import { config, hooks, karin, logger, segment } from 'node-karin'
+import { parsePoolItems, RESOURCES_DIR } from '../lib/config.js'
 import {
+  findDouyinBot,
+  findQqBot,
+  formatSendError,
+  normalizeFriend,
+  sendDouyinFriendImage,
+  sendDouyinFriendText,
+} from '../lib/douyin.js'
+import {
+  recordReceivedInteraction,
+  recordSentInteraction,
+  rememberLastQqOpenId,
+} from '../lib/interaction.js'
+import {
+  buildTodaySparkReport,
   executeScheduledTask,
   formatLocalTime,
   getScheduledTaskStatuses,
   reloadScheduledTasks,
   retryFailedDeliveries,
+  sendSparkReminderToQq,
 } from '../lib/scheduler.js'
 import {
+  appendSendLog,
   formatDateKey,
   getFailedDeliveries,
   getLogsByDate,
@@ -16,9 +32,84 @@ import {
 } from '../lib/sendLog.js'
 
 const LOGS_TEMPLATE = path.join(RESOURCES_DIR, 'logs.html')
+const SPARK_TEMPLATE = path.join(RESOURCES_DIR, 'spark.html')
+const HOOK_REG_KEY = Symbol.for('karin-plugin-douyin:interaction-hook-registered')
 
-// 插件加载或热重载时，自动根据 config.json 注册全部定时任务
+// 插件加载或热重载时，自动根据 config.json 注册全部定时任务与晚间提醒
 reloadScheduledTasks()
+
+// 注册一次好友消息监听钩子：记录抖音好友来信（续火花）并自动记住 QQ 端操作者 OpenID
+if (!globalThis[HOOK_REG_KEY]) {
+  globalThis[HOOK_REG_KEY] = true
+  hooks.message.friend((event, next) => {
+    try {
+      const douyinBot = findDouyinBot()
+      if (douyinBot && String(event?.selfId) === String(douyinBot.selfId)) {
+        const peerUid = String(event?.userId || event?.contact?.peer || '').trim()
+        const senderName = String(event?.sender?.nick || event?.sender?.name || peerUid).trim()
+        const rawText = String(event?.msg || '').trim()
+        if (peerUid && peerUid !== String(douyinBot.selfId)) {
+          recordReceivedInteraction(peerUid, senderName, rawText || '[非文本消息]')
+        }
+      } else {
+        const qqBot = findQqBot()
+        if (qqBot && String(event?.selfId) === String(qqBot.selfId)) {
+          const msg = String(event?.msg || '').trim()
+          if (/^#?(?:抖音|douyin|dy)/i.test(msg) && event?.userId) {
+            rememberLastQqOpenId(event.userId)
+          }
+        }
+      }
+    } catch (err) {
+      logger.debug('[karin-plugin-douyin] 记录互动消息失败:', err)
+    }
+    next()
+  }, { priority: 10 })
+}
+
+const SKIP_MODE_LABELS = {
+  none: '不跳过',
+  sent: '今日已发则跳过',
+  mutual: '双向已续火花则跳过',
+}
+
+function extractAttachedImages (e) {
+  const elements = Array.isArray(e?.elements) ? e.elements : []
+  const images = []
+  for (const el of elements) {
+    if (el?.type === 'image') {
+      const file = el.file || el.url
+      if (file) images.push(file)
+    }
+  }
+  return images
+}
+
+function resolveTargetFriend (friends, target) {
+  const query = String(target || '').trim()
+  if (!query) return { friend: null, ambiguous: [] }
+
+  const byId = friends.find((f) => f.uid === query)
+  if (byId) return { friend: byId, ambiguous: [] }
+
+  const lower = query.toLowerCase()
+  const exact = friends.find((f) =>
+    f.remark.toLowerCase() === lower ||
+    f.nick.toLowerCase() === lower ||
+    f.displayName.toLowerCase() === lower
+  )
+  if (exact) return { friend: exact, ambiguous: [] }
+
+  const fuzzy = friends.filter((f) =>
+    f.displayName.toLowerCase().includes(lower) ||
+    f.nick.toLowerCase().includes(lower) ||
+    f.remark.toLowerCase().includes(lower)
+  )
+  if (fuzzy.length === 1) return { friend: fuzzy[0], ambiguous: [] }
+  if (fuzzy.length > 1) return { friend: null, ambiguous: fuzzy }
+
+  return { friend: null, ambiguous: [] }
+}
 
 function buildLogViewItem (entry, showDate = false) {
   const details = Array.isArray(entry.details) ? entry.details : []
@@ -28,12 +119,13 @@ function buildLogViewItem (entry, showDate = false) {
     previewText = `失败原因：${entry.error}`
   }
 
-  let resultText = `成功 ${entry.success}`
-  if (entry.failed > 0) {
-    resultText = `成功 ${entry.success} / 失败 ${entry.failed}`
-  } else if (entry.success === 0) {
-    resultText = entry.error ? `失败：${entry.error}` : '未发送'
-  }
+  const parts = []
+  if (entry.success > 0) parts.push(`成功 ${entry.success}`)
+  if (entry.skipped > 0) parts.push(`跳过 ${entry.skipped}`)
+  if (entry.failed > 0) parts.push(`失败 ${entry.failed}`)
+  const resultText = parts.length > 0
+    ? parts.join(' / ')
+    : (entry.error ? `失败：${entry.error}` : '未发送')
 
   const trigger = entry.trigger || 'schedule'
   const triggerText = trigger === 'manual' ? '手动' : trigger === 'retry' ? '重试' : '定时'
@@ -47,6 +139,7 @@ function buildLogViewItem (entry, showDate = false) {
     triggerClass,
     success: entry.success || 0,
     failed: entry.failed || 0,
+    skipped: entry.skipped || 0,
     resultText,
     details,
     previewText,
@@ -88,7 +181,7 @@ function buildTextLogFallback (data) {
   } else {
     for (const item of data.logs) {
       const targets = item.details
-        .map((d) => `${d.ok ? '✓' : '✗'}${d.scene === 'group' ? '[群]' : ''}${d.name}${!d.ok && d.resolved ? '(已重发成功)' : ''}`)
+        .map((d) => `${d.ok ? '✓' : d.skipped ? '⏭' : '✗'}${d.scene === 'group' ? '[群]' : ''}${d.name}${d.skipped ? '(已跳过)' : !d.ok && d.resolved ? '(已重发成功)' : ''}`)
         .join('、')
       lines.push(`[${item.timeText}] ${item.taskName}（${item.triggerText} · ${item.resultText}）`)
       if (targets) lines.push(`   目标：${targets}`)
@@ -99,6 +192,26 @@ function buildTextLogFallback (data) {
     lines.push('---')
     lines.push(data.tipText)
   }
+  return lines.join('\n')
+}
+
+function buildSparkTextFallback (report) {
+  const lines = [
+    `抖音今日续火花（${report.dateKey}）`,
+    `已续火花 ${report.mutualCount} | 我已发 ${report.sentOnlyCount} | 待我回 ${report.needReplyCount} | 未互动 ${report.untouchedCount}`,
+    '---',
+  ]
+  if (report.items.length === 0) {
+    lines.push('暂无关注的密友或定时任务目标好友')
+  } else {
+    for (const item of report.items) {
+      const meText = item.meSent ? `我:${item.lastSentTime}` : '我:未发'
+      const peerText = item.peerSent ? `TA:${item.lastReceivedTime}` : 'TA:未回'
+      lines.push(`• ${item.displayName} [${item.statusText}]（${meText} / ${peerText}）`)
+    }
+  }
+  lines.push('---')
+  lines.push('发「#抖音私发 备注 内容」可快捷补发，或发「#抖音定时触发 序号」执行续火花任务。')
   return lines.join('\n')
 }
 
@@ -125,16 +238,187 @@ async function replyLogsCard (e, renderData) {
   }
 }
 
+export const douyinSparkStatus = karin.command(
+  /^#?(?:抖音|douyin|dy)(?:火花|续火花|互动)(?:状态|看板|列表)?(?:\s+(.+))?$/i,
+  async (e) => {
+    const arg = (e.msg.match(/^#?(?:抖音|douyin|dy)(?:火花|续火花|互动)(?:状态|看板|列表)?(?:\s+(.+))?$/i)?.[1] ?? '').trim()
+
+    // 支持 `#抖音火花 提醒测试` 立即测试一次 QQ 晚间提醒推送
+    if (/^(?:提醒|推送|提醒测试)$/i.test(arg)) {
+      const res = await sendSparkReminderToQq()
+      if (res.ok && res.skipped) {
+        await e.reply('今天所有关注密友均已双向续火花，无需提醒。')
+      } else if (res.ok) {
+        await e.reply(`已向 QQ 推送今日续火花提醒（未完成双向互动 ${res.pendingCount} 位）。`)
+      } else {
+        await e.reply(`推送续火花提醒失败：${res.reason}`)
+      }
+      return true
+    }
+
+    const report = await buildTodaySparkReport()
+    const tipText = report.mutualCount === report.total && report.total > 0
+      ? '今日全部关注密友都已双向续火花！'
+      : '发送「#抖音私发 备注 内容」可快捷给未互动密友补发，或发「#抖音定时」管理自动续火花任务。'
+
+    try {
+      const img = await karin.render({
+        name: 'karin-plugin-douyin-spark',
+        type: 'png',
+        file: SPARK_TEMPLATE,
+        data: {
+          title: '抖音今日续火花看板',
+          subtitle: `日期 ${report.dateKey} · 覆盖密友与定时任务目标好友`,
+          statText: `已续 ${report.mutualCount} / ${report.total} 位`,
+          ...report,
+          tipText,
+          karinVersion: config.pkg()?.version || '',
+        },
+        setViewport: {
+          deviceScaleFactor: 2,
+        },
+      })
+      const src = img.startsWith('base64://') ? img : `base64://${img}`
+      await e.reply(segment.image(src))
+    } catch (err) {
+      logger.warn('[karin-plugin-douyin] 续火花看板渲染失败，已回退为文本输出:', err)
+      await e.reply(buildSparkTextFallback(report))
+    }
+    return true
+  },
+  {
+    name: '抖音今日续火花看板',
+    priority: 1000,
+    log: true,
+  }
+)
+
+export const douyinSendPrivateMsg = karin.command(
+  /^#?(?:抖音|douyin|dy)(?:私发|发私聊|私聊)(?:\s+([\s\S]+))?$/i,
+  async (e) => {
+    const rawBody = (e.msg.match(/^#?(?:抖音|douyin|dy)(?:私发|发私聊|私聊)(?:\s+([\s\S]+))?$/i)?.[1] ?? '').trim()
+    const images = extractAttachedImages(e)
+
+    if (!rawBody) {
+      await e.reply('用法：#抖音私发 <备注/昵称/ID> <消息内容>\n例如：#抖音私发 鳄鱼 续个火花🔥（也支持附带图片）')
+      return true
+    }
+
+    const firstSpaceIdx = rawBody.search(/\s/)
+    const targetRaw = firstSpaceIdx === -1 ? rawBody : rawBody.slice(0, firstSpaceIdx).trim()
+    const textContent = firstSpaceIdx === -1 ? '' : rawBody.slice(firstSpaceIdx).trim()
+
+    if (!textContent && images.length === 0) {
+      await e.reply('请填写要发送的消息内容（或附带图片），例如：#抖音私发 鳄鱼 续个火花🔥')
+      return true
+    }
+
+    const douyinBot = findDouyinBot()
+    if (!douyinBot) {
+      await e.reply('未找到已连接的抖音 Bot，请检查 OneBots 抖音账号是否在线。')
+      return true
+    }
+
+    try {
+      const rawFriends = await douyinBot.getFriendList(true)
+      const friends = (Array.isArray(rawFriends) ? rawFriends : []).map((f, idx) => normalizeFriend(f, idx + 1))
+      const { friend, ambiguous } = resolveTargetFriend(friends, targetRaw)
+
+      if (ambiguous.length > 0) {
+        const lines = [`匹配到多位包含「${targetRaw}」的抖音好友，请改用完整备注或 ID：`]
+        for (const item of ambiguous.slice(0, 10)) {
+          const label = item.subNick ? `${item.displayName} (${item.subNick})` : item.displayName
+          lines.push(`• ${label} [${item.uid}]`)
+        }
+        await e.reply(lines.join('\n'))
+        return true
+      }
+
+      if (!friend) {
+        await e.reply(`未找到抖音好友「${targetRaw}」，请先发送「#抖音好友 关键词」确认备注、昵称或 ID。`)
+        return true
+      }
+
+      let sentParts = 0
+      try {
+        if (textContent) {
+          await sendDouyinFriendText(douyinBot, friend.uid, textContent)
+          sentParts++
+        }
+        for (const file of images) {
+          if (sentParts > 0) await new Promise((resolve) => setTimeout(resolve, 700))
+          await sendDouyinFriendImage(douyinBot, friend.uid, file)
+          sentParts++
+        }
+
+        const logText = textContent || `[图片 × ${images.length}]`
+        recordSentInteraction(friend.uid, friend.displayName, logText)
+        appendSendLog({
+          taskName: '手动私发',
+          trigger: 'manual',
+          total: 1,
+          success: 1,
+          failed: 0,
+          skipped: 0,
+          error: '',
+          details: [{
+            uid: friend.uid,
+            name: friend.displayName,
+            scene: 'friend',
+            ok: true,
+            text: logText,
+          }],
+        })
+
+        const extra = images.length > 0 ? `（含 ${images.length} 张图片）` : ''
+        await e.reply(`已私聊发送给抖音好友「${friend.displayName}」${extra}`)
+        return true
+      } catch (sendErr) {
+        const reason = formatSendError(sendErr)
+        logger.error(`[karin-plugin-douyin] 私聊发送失败 (${friend.displayName} / ${friend.uid}):`, sendErr)
+        appendSendLog({
+          taskName: '手动私发',
+          trigger: 'manual',
+          total: 1,
+          success: 0,
+          failed: 1,
+          skipped: 0,
+          error: reason,
+          details: [{
+            uid: friend.uid,
+            name: friend.displayName,
+            scene: 'friend',
+            ok: false,
+            text: textContent || `[图片 × ${images.length}]`,
+            error: reason,
+          }],
+        })
+        await e.reply(`私聊发送给「${friend.displayName}」失败：${reason}\n已记入失败日志，可发「#抖音失败日志」查看或「#抖音重试」重试。`)
+        return true
+      }
+    } catch (err) {
+      logger.error('[karin-plugin-douyin] 手动私发流程异常:', err)
+      await e.reply(`私聊发送失败：${formatSendError(err)}`)
+      return true
+    }
+  },
+  {
+    name: '私聊发送抖音好友消息',
+    priority: 1000,
+    log: true,
+  }
+)
+
 export const douyinScheduleList = karin.command(
   /^#?(?:抖音|douyin|dy)定时(?:消息)?(?:列表|任务)?$/i,
   async (e) => {
     const list = getScheduledTaskStatuses()
     if (list.length === 0) {
-      await e.reply('当前尚未配置抖音定时消息任务，请前往 Karin WebUI → 插件配置 → 抖音助手 添加任务。')
+      await e.reply('当前尚未配置抖音续火花定时任务，请前往 Karin WebUI → 插件配置 → 抖音助手 添加任务。')
       return true
     }
 
-    const lines = [`抖音定时消息任务（共 ${list.length} 个）`, '---']
+    const lines = [`抖音续火花定时任务（共 ${list.length} 个）`, '---']
     for (const item of list) {
       const status = item.task.enabled
         ? (item.running ? '已启用' : '已启用（未调度，请检查配置）')
@@ -142,27 +426,29 @@ export const douyinScheduleList = karin.command(
       const todayStatus = item.today.sentToday
         ? `今日已发（成功 ${item.today.successCount} 条，最近 ${item.today.lastTime}）`
         : (item.today.attemptedToday ? `今日尝试发送失败（${item.today.lastError || '请查看日志'}）` : '今日尚未发送')
-      const preview = item.task.message.length > 30
-        ? `${item.task.message.slice(0, 30)}...`
-        : (item.task.message || '（空）')
+      const pool = parsePoolItems(item.task.message)
+      const imgPool = parsePoolItems(item.task.imageUrl)
+      const skipLabel = SKIP_MODE_LABELS[item.task.skipMode] || '不跳过'
+      const jitterLabel = item.task.jitterMinutes > 0 ? `0-${item.task.jitterMinutes}分钟随机延迟` : '准点触发'
 
       lines.push(`${item.index}. ${item.task.name} [${status}]`)
       lines.push(`   今日状态: ${todayStatus}`)
-      lines.push(`   Cron: ${item.task.cron || '未设置'} | 目标好友: ${item.targetIds.length} 人`)
+      lines.push(`   Cron: ${item.task.cron || '未设置'} (${jitterLabel}) | 目标: ${item.targetIds.length} 人`)
+      lines.push(`   策略: ${skipLabel} | 文案池 ${pool.length} 条${imgPool.length > 0 ? ` | 图片池 ${imgPool.length} 张` : ''}`)
       if (item.nextRunAt) {
         lines.push(`   下次触发: ${item.nextRunAt}`)
       }
-      lines.push(`   内容: ${preview}`)
       if (item.lastRun) {
         const lastTime = formatLocalTime(item.lastRun.at)
+        const skipPart = item.lastRun.skipped > 0 ? ` / 跳过 ${item.lastRun.skipped}` : ''
         const lastSummary = item.lastRun.error
-          ? `成功 ${item.lastRun.success} / 失败 ${item.lastRun.failed}（${item.lastRun.error}）`
-          : `成功 ${item.lastRun.success} 人`
+          ? `成功 ${item.lastRun.success}${skipPart} / 失败 ${item.lastRun.failed}（${item.lastRun.error}）`
+          : `成功 ${item.lastRun.success}${skipPart}`
         lines.push(`   上次执行: ${lastTime} · ${lastSummary}`)
       }
     }
     lines.push('---')
-    lines.push('发「#抖音发送日志」查看今日发送详情，「#抖音失败日志」查看失败人员，「#抖音重试」一键重发。')
+    lines.push('发「#抖音火花」看今日续火花看板，「#抖音发送日志」看明细，「#抖音定时触发 序号」立即测试。')
     await e.reply(lines.join('\n'))
     return true
   },
@@ -179,7 +465,6 @@ export const douyinSendLogs = karin.command(
     const rawArg = (e.msg.match(/^#?(?:抖音|douyin|dy)(?:定时|消息)?(?:发送)?日志(?:\s+(.+))?$/i)?.[1] ?? '').trim()
     const todayKey = formatDateKey()
 
-    // 模式 1：查看最近历史日志（#抖音发送日志 全部 / 历史 / 最近）
     if (/^(?:全部|历史|最近|all|history)$/i.test(rawArg)) {
       const entries = getRecentLogs(20)
       const totalSuccess = entries.reduce((sum, item) => sum + (item.success || 0), 0)
@@ -201,12 +486,11 @@ export const douyinSendLogs = karin.command(
         emptyText: '还没有任何抖音消息发送记录。',
         tipText: pendingFailures.length > 0
           ? `当前共有 ${pendingFailures.length} 条未解决失败记录，发送「#抖音失败日志 全部」查看明细，或「#抖音重试 全部」重发。`
-          : '发送「#抖音发送日志」查看今日状态，或发送「#抖音发送日志 YYYY-MM-DD」按日期查询。',
+          : '发送「#抖音发送日志」查看今日状态，或发送「#抖音火花」查看今日续火花看板。',
       })
       return true
     }
 
-    // 模式 2：按日期查询（今天 / 昨天 / YYYY-MM-DD）
     let targetDate = todayKey
     let isToday = true
 
@@ -275,7 +559,7 @@ export const douyinSendLogs = karin.command(
 
     const tipText = pendingDayFailures.length > 0
       ? `${dayLabel}还有 ${pendingDayFailures.length} 条发送失败待重试：发送「#抖音失败日志」查看具体人员，或发送「#抖音重试」立即重发。`
-      : '发送「#抖音发送日志 全部」查看历史记录，「#抖音失败日志」查看失败记录，或「#抖音定时触发 序号」手动测试。'
+      : '发送「#抖音火花」查看今日双向续火花看板，「#抖音发送日志 全部」查看历史记录。'
 
     await replyLogsCard(e, {
       title: `抖音发送日志 · ${dayLabel}`,
@@ -288,7 +572,7 @@ export const douyinSendLogs = karin.command(
       listSub: `共 ${entries.length} 条记录`,
       logs: entries.map((entry) => buildLogViewItem(entry, false)),
       emptyText: isToday
-        ? '今天还没有任何定时/群发消息发送记录。'
+        ? '今天还没有任何定时/手动消息发送记录。'
         : `${targetDate} 当天没有消息发送记录。`,
       tipText,
     })
@@ -376,7 +660,6 @@ export const douyinRetryFailed = karin.command(
 
     let targets = []
     if (!rawArg) {
-      // 默认重试今天全部失败项
       if (todayFailed.length === 0) {
         await e.reply(`今天没有待重试的失败记录（历史记录中还有 ${allFailed.length} 条未解决，发送「#抖音失败日志 全部」查看，或「#抖音重试 全部」重发）。`)
         return true
@@ -385,7 +668,6 @@ export const douyinRetryFailed = karin.command(
     } else if (/^(?:全部|all)$/i.test(rawArg)) {
       targets = allFailed
     } else if (/^[\d\s,，]+$/.test(rawArg)) {
-      // 按序号选择（今日有失败时按今日列表编号，否则按全部列表编号）
       const pool = todayFailed.length > 0 ? todayFailed : allFailed
       const indices = [...new Set(
         rawArg
@@ -400,7 +682,6 @@ export const douyinRetryFailed = karin.command(
       }
       targets = indices.map((n) => pool[n - 1])
     } else {
-      // 按目标名称（好友备注/昵称/群名）或 UID / 群ID 匹配
       const pool = todayFailed.length > 0 ? todayFailed : allFailed
       const kw = rawArg.toLowerCase()
       targets = pool.filter((item) =>
@@ -471,16 +752,17 @@ export const douyinScheduleTrigger = karin.command(
       return true
     }
 
-    await e.reply(`正在立即执行定时任务「${found.task.name}」（目标 ${found.targetIds.length} 位好友）...`)
+    await e.reply(`正在立即执行续火花任务「${found.task.name}」（目标 ${found.targetIds.length} 位好友）...`)
     const res = await executeScheduledTask(found.task, found.index - 1, 'manual')
-    if (res.error && res.success === 0) {
+    if (res.error && res.success === 0 && res.skipped === 0) {
       await e.reply(`定时任务「${found.task.name}」执行失败：${res.error}\n已记录到失败日志，可发「#抖音失败日志」查看或「#抖音重试」重试。`)
       return true
     }
 
-    const failedDetails = res.details.filter((d) => !d.ok)
+    const failedDetails = res.details.filter((d) => !d.ok && !d.skipped)
+    const skipText = res.skipped > 0 ? `，已跳过 ${res.skipped} 位（今日已互动）` : ''
     const summary = [
-      `定时任务「${found.task.name}」执行完成：成功 ${res.success}/${res.total} 位`,
+      `定时任务「${found.task.name}」执行完成：成功 ${res.success}/${res.total} 位${skipText}`,
     ]
     if (failedDetails.length > 0) {
       summary.push('失败明细（可发「#抖音重试」重发）：')
@@ -501,8 +783,8 @@ export const douyinScheduleTrigger = karin.command(
 export const douyinScheduleReload = karin.command(
   /^#?(?:抖音|douyin|dy)定时(?:消息)?(?:重载|刷新)$/i,
   async (e) => {
-    const { total, active } = reloadScheduledTasks()
-    await e.reply(`已重新加载抖音定时消息任务：共 ${total} 条配置，当前已启用并调度 ${active} 条。`)
+    const { total, active, remindActive } = reloadScheduledTasks()
+    await e.reply(`已重新加载抖音续火花任务：共 ${total} 条配置，已启用 ${active} 条；晚间提醒：${remindActive ? '已启用' : '未启用'}。`)
     return true
   },
   {
