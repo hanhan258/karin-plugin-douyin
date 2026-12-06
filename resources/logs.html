@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>抖音助手 · 发送日志</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 780px;
+      background: #0d0f17;
+      color: #f3f4f8;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Apple Color Emoji", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 28px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .bg-glow-cyan {
+      position: absolute;
+      top: -90px;
+      left: -60px;
+      width: 300px;
+      height: 300px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(37, 244, 238, 0.16) 0%, rgba(37, 244, 238, 0) 70%);
+      pointer-events: none;
+    }
+
+    .bg-glow-pink {
+      position: absolute;
+      top: -60px;
+      right: -70px;
+      width: 320px;
+      height: 320px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(254, 44, 85, 0.16) 0%, rgba(254, 44, 85, 0) 70%);
+      pointer-events: none;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .header {
+      background: linear-gradient(135deg, #171a26 0%, #131622 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 18px;
+      padding: 22px 26px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .header::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, #25f4ee 0%, #fe2c55 100%);
+    }
+
+    .title-wrap h1 {
+      font-size: 25px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: #ffffff;
+    }
+
+    .title-wrap p {
+      margin-top: 6px;
+      font-size: 13px;
+      color: #9aa2b8;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      color: #d7dceb;
+    }
+
+    .status-pill.sent {
+      border-color: rgba(37, 244, 238, 0.35);
+      background: rgba(37, 244, 238, 0.1);
+      color: #7ef9f5;
+    }
+
+    .status-pill.warn {
+      border-color: rgba(254, 44, 85, 0.35);
+      background: rgba(254, 44, 85, 0.12);
+      color: #ff8aa0;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .section {
+      background: #151823;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 16px;
+      padding: 18px 20px 20px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .bar {
+      width: 4px;
+      height: 16px;
+      border-radius: 4px;
+      background: linear-gradient(180deg, #25f4ee 0%, #fe2c55 100%);
+    }
+
+    .section-sub {
+      font-size: 12px;
+      color: #7e869c;
+    }
+
+    .task-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .task-card {
+      background: #1c2030;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .task-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .task-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .task-meta {
+      font-size: 12px;
+      color: #8f98b0;
+      line-height: 1.45;
+    }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .log-card {
+      background: #1c2030;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 12px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .log-card.failed-card {
+      border-color: rgba(254, 44, 85, 0.25);
+    }
+
+    .log-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .log-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .idx-pill {
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #ff8aa0;
+      background: rgba(254, 44, 85, 0.16);
+      border: 1px solid rgba(254, 44, 85, 0.34);
+      font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+      white-space: nowrap;
+    }
+
+    .log-time {
+      font-size: 12px;
+      font-weight: 600;
+      color: #25f4ee;
+      font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+      white-space: nowrap;
+    }
+
+    .log-task {
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .badge.ok {
+      background: rgba(37, 244, 238, 0.14);
+      color: #7ef9f5;
+      border: 1px solid rgba(37, 244, 238, 0.32);
+    }
+
+    .badge.fail {
+      background: rgba(254, 44, 85, 0.15);
+      color: #ff8aa0;
+      border: 1px solid rgba(254, 44, 85, 0.34);
+    }
+
+    .badge.muted {
+      background: rgba(255, 255, 255, 0.06);
+      color: #9aa2b8;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .badge.manual {
+      background: rgba(167, 139, 250, 0.16);
+      color: #c4b5fd;
+      border: 1px solid rgba(167, 139, 250, 0.32);
+    }
+
+    .badge.retry {
+      background: rgba(251, 191, 36, 0.16);
+      color: #fcd34d;
+      border: 1px solid rgba(251, 191, 36, 0.34);
+    }
+
+    .badge.group {
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+
+    .recipients {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      color: #d6dbea;
+    }
+
+    .chip.ok {
+      border-color: rgba(37, 244, 238, 0.25);
+      color: #b7fbf8;
+    }
+
+    .chip.fail {
+      border-color: rgba(254, 44, 85, 0.3);
+      color: #ff9eb1;
+    }
+
+    .err-line {
+      font-size: 12px;
+      color: #ff9eb1;
+      line-height: 1.45;
+      word-break: break-all;
+    }
+
+    .msg-preview {
+      font-size: 12px;
+      color: #9aa2b8;
+      background: rgba(0, 0, 0, 0.22);
+      border-radius: 8px;
+      padding: 7px 10px;
+      line-height: 1.5;
+      word-break: break-all;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 26px 12px;
+      color: #8d95ab;
+      font-size: 14px;
+    }
+
+    .tip {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px dashed rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: #9aa2b8;
+      line-height: 1.5;
+    }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2px 4px 0;
+      font-size: 12px;
+      color: #6e768b;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-glow-cyan"></div>
+  <div class="bg-glow-pink"></div>
+
+  <div class="container">
+    <header class="header">
+      <div class="title-wrap">
+        <h1>{{title}}</h1>
+        <p>{{subtitle}}</p>
+      </div>
+      <div class="status-pill {{if hasSuccess}}sent{{else}}warn{{/if}}">
+        <span class="dot"></span>
+        <span>{{statusText}}</span>
+      </div>
+    </header>
+
+    {{if taskChecks && taskChecks.length > 0}}
+    <section class="section">
+      <div class="section-header">
+        <div class="section-title">
+          <span class="bar"></span>
+          <span>今日定时任务状态</span>
+        </div>
+        <span class="section-sub">{{taskCheckSub}}</span>
+      </div>
+      <div class="task-grid">
+        {{each taskChecks}}
+        <div class="task-card">
+          <div class="task-top">
+            <span class="task-name">{{$value.name}}</span>
+            <span class="badge {{$value.badgeClass}}">{{$value.badgeText}}</span>
+          </div>
+          <div class="task-meta">
+            Cron: {{$value.cron}} · 目标 {{$value.targetCount}} 人<br />
+            {{$value.detailText}}
+          </div>
+        </div>
+        {{/each}}
+      </div>
+    </section>
+    {{/if}}
+
+    {{if failedItems && failedItems.length > 0}}
+    <section class="section">
+      <div class="section-header">
+        <div class="section-title">
+          <span class="bar"></span>
+          <span>{{listTitle}}</span>
+        </div>
+        <span class="section-sub">{{listSub}}</span>
+      </div>
+      <div class="log-list">
+        {{each failedItems}}
+        <div class="log-card failed-card">
+          <div class="log-top">
+            <div class="log-left">
+              <span class="idx-pill">#{{$value.index}}</span>
+              <span class="log-time">{{$value.timeText}}</span>
+              <span class="log-task">{{$value.targetLabel}}</span>
+            </div>
+            <div class="badges">
+              <span class="badge {{if $value.scene === 'group'}}group{{else}}muted{{/if}}">{{$value.sceneText}}</span>
+              <span class="badge muted">{{$value.taskName}}</span>
+              {{if $value.retryCount > 0}}
+              <span class="badge retry">已重试 {{$value.retryCount}} 次</span>
+              {{/if}}
+            </div>
+          </div>
+          <div class="err-line">失败原因：{{$value.error}}</div>
+          {{if $value.previewText}}
+          <div class="msg-preview">消息内容：{{$value.previewText}}</div>
+          {{/if}}
+        </div>
+        {{/each}}
+      </div>
+    </section>
+    {{else}}
+    <section class="section">
+      <div class="section-header">
+        <div class="section-title">
+          <span class="bar"></span>
+          <span>{{listTitle}}</span>
+        </div>
+        <span class="section-sub">{{listSub}}</span>
+      </div>
+
+      {{if logs && logs.length > 0}}
+      <div class="log-list">
+        {{each logs}}
+        <div class="log-card">
+          <div class="log-top">
+            <div class="log-left">
+              <span class="log-time">{{$value.timeText}}</span>
+              <span class="log-task">{{$value.taskName}}</span>
+            </div>
+            <div class="badges">
+              <span class="badge {{$value.triggerClass}}">{{$value.triggerText}}</span>
+              <span class="badge {{if $value.failed === 0 && $value.success > 0}}ok{{else}}fail{{/if}}">{{$value.resultText}}</span>
+            </div>
+          </div>
+
+          {{if $value.details.length > 0}}
+          <div class="recipients">
+            {{each $value.details}}
+            <span class="chip {{if $value.ok}}ok{{else}}fail{{/if}}">
+              {{if $value.ok}}✓{{else}}✗{{/if}} {{if $value.scene === 'group'}}[群] {{/if}}{{$value.name}}{{if !$value.ok && $value.resolved}} (已重发成功){{else if !$value.ok && $value.error}} ({{$value.error}}){{/if}}
+            </span>
+            {{/each}}
+          </div>
+          {{/if}}
+
+          {{if $value.previewText}}
+          <div class="msg-preview">{{$value.previewText}}</div>
+          {{/if}}
+        </div>
+        {{/each}}
+      </div>
+      {{else}}
+      <div class="empty">{{emptyText}}</div>
+      {{/if}}
+    </section>
+    {{/if}}
+
+    {{if tipText}}
+    <div class="tip">{{tipText}}</div>
+    {{/if}}
+
+    <footer class="footer">
+      <span>karin-plugin-douyin</span>
+      <span>Powered by Karin v{{karinVersion}}</span>
+    </footer>
+  </div>
+</body>
+</html>

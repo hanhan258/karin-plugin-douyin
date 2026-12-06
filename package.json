@@ -1,0 +1,15 @@
+{
+  "name": "karin-plugin-douyin",
+  "version": "1.0.0",
+  "description": "抖音助手插件：查看好友与密友、定时给指定好友发送消息",
+  "type": "module",
+  "karin": {
+    "apps": [
+      "apps"
+    ],
+    "web": "web.config.js",
+    "static": [
+      "resources"
+    ]
+  }
+}

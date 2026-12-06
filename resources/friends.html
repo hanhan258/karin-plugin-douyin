@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>抖音助手 · 好友列表</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 760px;
+      background: #0d0f17;
+      color: #f3f4f8;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Apple Color Emoji", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 28px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .bg-glow-cyan {
+      position: absolute;
+      top: -90px;
+      left: -60px;
+      width: 300px;
+      height: 300px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(37, 244, 238, 0.16) 0%, rgba(37, 244, 238, 0) 70%);
+      pointer-events: none;
+    }
+
+    .bg-glow-pink {
+      position: absolute;
+      top: -60px;
+      right: -70px;
+      width: 320px;
+      height: 320px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(254, 44, 85, 0.16) 0%, rgba(254, 44, 85, 0) 70%);
+      pointer-events: none;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .header {
+      background: linear-gradient(135deg, #171a26 0%, #131622 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 18px;
+      padding: 22px 26px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .header::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, #25f4ee 0%, #fe2c55 100%);
+    }
+
+    .title-wrap h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: #ffffff;
+    }
+
+    .title-wrap p {
+      margin-top: 6px;
+      font-size: 13px;
+      color: #9aa2b8;
+    }
+
+    .stats {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .stat-pill {
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid rgba(37, 244, 238, 0.3);
+      background: rgba(37, 244, 238, 0.09);
+      color: #7ef9f5;
+      white-space: nowrap;
+    }
+
+    .section {
+      background: #151823;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 16px;
+      padding: 18px 20px 20px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .bar {
+      width: 4px;
+      height: 16px;
+      border-radius: 4px;
+      background: linear-gradient(180deg, #25f4ee 0%, #fe2c55 100%);
+    }
+
+    .section-sub {
+      font-size: 12px;
+      color: #7e869c;
+    }
+
+    .avatar-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      flex-shrink: 0;
+      color: #f3f4f8;
+      background: #262c42;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .info {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .name-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .name {
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sub-nick {
+      font-size: 12px;
+      color: #8f98b0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .uid {
+      font-size: 12px;
+      color: #7d869e;
+      font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+    }
+
+    .tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .tag.close {
+      background: rgba(254, 44, 85, 0.15);
+      color: #ff8aa0;
+      border: 1px solid rgba(254, 44, 85, 0.32);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 11px;
+    }
+
+    .friend-card {
+      background: #1c2030;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .friend-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 24px 12px;
+      color: #8d95ab;
+      font-size: 14px;
+    }
+
+    .tip {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px dashed rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: #9aa2b8;
+      line-height: 1.5;
+    }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2px 4px 0;
+      font-size: 12px;
+      color: #6e768b;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-glow-cyan"></div>
+  <div class="bg-glow-pink"></div>
+
+  <div class="container">
+    <header class="header">
+      <div class="title-wrap">
+        <h1>{{title}}</h1>
+        <p>{{subtitle}}</p>
+      </div>
+      <div class="stats">
+        <span class="stat-pill">{{statText}}</span>
+      </div>
+    </header>
+
+    <section class="section">
+      <div class="section-header">
+        <div class="section-title">
+          <span class="bar"></span>
+          <span>{{listTitle}}</span>
+        </div>
+        <span class="section-sub">{{listSub}}</span>
+      </div>
+
+      {{if items.length > 0}}
+      <div class="grid">
+        {{each items}}
+        <div class="friend-card">
+          <div class="friend-left">
+            <div class="avatar-badge friend">{{$value.index}}</div>
+            <div class="info">
+              <div class="name-row">
+                <span class="name">{{$value.displayName}}</span>
+                {{if $value.subNick}}
+                <span class="sub-nick">({{$value.subNick}})</span>
+                {{/if}}
+              </div>
+              {{if showUid && $value.uid}}
+              <span class="uid">ID: {{$value.uid}}</span>
+              {{/if}}
+            </div>
+          </div>
+          {{if $value.tag}}
+          <span class="tag close">{{$value.tag}}</span>
+          {{/if}}
+        </div>
+        {{/each}}
+      </div>
+      {{else}}
+      <div class="empty">暂无符合条件的抖音好友</div>
+      {{/if}}
+    </section>
+
+    {{if tipText}}
+    <div class="tip">{{tipText}}</div>
+    {{/if}}
+
+    <footer class="footer">
+      <span>karin-plugin-douyin</span>
+      <span>Powered by Karin v{{karinVersion}}</span>
+    </footer>
+  </div>
+</body>
+</html>
